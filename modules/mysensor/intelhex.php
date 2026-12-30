@@ -27,8 +27,7 @@ class IntelHex
 	
 	public function NormalizePage($pagesize){
 		$size = strlen($this->Data);
-		$pages = round( $size / $pagesize, 0, PHP_ROUND_HALF_DOWN);
-		if ($size % $pagesize != 0) $pages++;		
+		$pages = intdiv($size + $pagesize - 1, $pagesize);
 		$this->Resize($this->FirstAddr, $pages * $pagesize );
 	}
 	

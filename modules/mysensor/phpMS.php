@@ -229,31 +229,31 @@ function SubTypeDecode($mtype, $mssubtype){
 	
 	switch ($mtype) {
 	  case C_PRESENTATION:		
-		if ($mssubtype >= count($MSPresentation)) 
+		if (!isset($MSPresentation[$mssubtype][0]))
 		  return "-Unknown-";
 		else
 		  return $MSPresentation[$mssubtype][0];		
 		break;
 	  case C_SET:
-		if ($mssubtype >= count($MSProperty)) 
+		if (!isset($MSProperty[$mssubtype][0]))
 		  return "-Unknown-";
 		else
 		  return $MSProperty[$mssubtype][0];
 		break;
 	  case C_REQ:
-		if ($mssubtype >= count($MSProperty)) 
+		if (!isset($MSProperty[$mssubtype][0]))
 		  return "-Unknown-";
 		else
 		  return $MSProperty[$mssubtype][0];
 		break;
 	  case C_INTERNAL:
-		if ($mssubtype >= count($MSInternal))
+		if (!isset($MSInternal[$mssubtype][0]))
 		  return "-Unknown-";
 		else 
 		  return $MSInternal[$mssubtype][0];
 		break;
 	  case C_STREAM:
-		if ($mssubtype >= count($MSStream)) 
+		if (!isset($MSStream[$mssubtype][0]))
 		  return "-Unknown-";
 		else
 		  return $MSStream[$mssubtype][0];
@@ -283,6 +283,7 @@ abstract class MySensorMaster{
 	  $this->AddLog(cLogDebug, "Connecting main");
 		
     // Set time out    
+    $this->testsend = false;
     $this->lastTime = round(microtime(true) * 1000);
     $this->send(0, 0, 3, 0, 14, 'Gateway startup complete');
   }
@@ -339,7 +340,7 @@ abstract class MySensorMaster{
     $currentMillis = round(microtime(true) * 1000);		    
     
     //---- Send ----
-    if(function_exists($this->subscribe['sendproc'])){
+    if(is_callable($this->subscribe['sendproc'] ?? null)){
       $this->AddLog(cLogDebug, "Start send");
       call_user_func($this->subscribe['sendproc'], $this);
     }    
@@ -364,26 +365,25 @@ abstract class MySensorMaster{
 
       $arr = explode(';', $read_data, 6);
         
-      // Check data format
-      for ($i=0; $i<5; $i++)			
-        if ((is_numeric($arr[$i]) === false) || (is_float($arr[$i]) !== false))	{	
-          $this->AddLog(cLogDebug, "### $read_data");
-          return true;
-        }
-        
+      if (count($arr) !== 6) return true;
+      for ($i = 0; $i < 5; $i++) {
+        if (!preg_match('/^[0-9]{1,3}$/D', $arr[$i]) || $arr[$i] > 255) return true;
+        $arr[$i] = (string)(int)$arr[$i];
+      }
+
       $mType = $arr[2];
       switch ($mType){
         case C_PRESENTATION:          
-          if(function_exists($this->subscribe['presentation']))
+          if(is_callable($this->subscribe['presentation'] ?? null))
             call_user_func($this->subscribe['presentation'], $this, $arr);
           break;
         case C_SET: 
-          if(function_exists($this->subscribe['set']))
+          if(is_callable($this->subscribe['set'] ?? null))
             call_user_func($this->subscribe['set'], $this, $arr);
           break;        
         case C_REQ:
           $val='';
-          if(function_exists($this->subscribe['req'])){
+          if(is_callable($this->subscribe['req'] ?? null)){
             $val = call_user_func($this->subscribe['req'], $this, $arr);
             if ($val !== false){
               $this->send($arr[0], $arr[1], $arr[2], 0, $arr[4], $val);
@@ -394,11 +394,11 @@ abstract class MySensorMaster{
         case C_INTERNAL: 
           // Tester present
           if (($arr[0] == 0) && ($arr[4] == 2)) break;
-          if(function_exists($this->subscribe['internal']))
+          if(is_callable($this->subscribe['internal'] ?? null))
             call_user_func($this->subscribe['internal'], $this, $arr);
           break;   
         case C_STREAM: 
-          if(function_exists($this->subscribe['stream']))
+          if(is_callable($this->subscribe['stream'] ?? null))
             call_user_func($this->subscribe['stream'], $this, $arr);
           break; 
       }                                 

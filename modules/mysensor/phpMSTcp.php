@@ -8,6 +8,18 @@ require_once 'phpMS.php';
  */
 class MySensorMasterTCP extends MySensorMaster {
   private $sock;
+  private $buffer = '';
+  private $discard = false;
+  private $retryAt = 0;
+
+  // Never run the send queue or read from a closed socket.
+  function proc(){
+    if ($this->sock === null) {
+      if (time() < $this->retryAt) return true;
+      return $this->connect();
+    }
+    return parent::proc();
+  }
   public $host = "192.168.1.2";
   public $port = "5003";    
   
@@ -25,12 +37,20 @@ class MySensorMasterTCP extends MySensorMaster {
   * @return bool
   */
   function connect(){
+    $this->disconnect();
+    $this->retryAt = time() + 5;
+    if (!filter_var($this->port, FILTER_VALIDATE_INT, ['options' => ['min_range'=>1, 'max_range'=>65535]])) {
+      $this->AddLog(cLogError, "Invalid TCP port");
+      return false;
+    }
     $this->AddLog(cLogDebug, "Connecting TCP: '$this->host':$this->port");
       
     // TCP socket
     $this->sock = socket_create(AF_INET, SOCK_STREAM, SOL_TCP);         
-    if ($this->sock === FALSE)
+    if ($this->sock === false) {
+      $this->sock = null;
       return false;
+    }
     
     socket_set_block($this->sock);
     
@@ -43,7 +63,7 @@ class MySensorMasterTCP extends MySensorMaster {
     $result = @socket_connect($this->sock, $this->host, $this->port);
     if ($result === false) {
       $this->AddLog(cLogError, "socket_connect() failed. Reason: ".socket_strerror(socket_last_error($this->sock)));
-      socket_close($this->sock);
+      $this->disconnect();
       return $result;
     } 
 
@@ -51,7 +71,7 @@ class MySensorMasterTCP extends MySensorMaster {
     
     parent::connect();
     
-    return true;        
+    return $this->sock !== null;
   }
   
   /**
@@ -59,27 +79,47 @@ class MySensorMasterTCP extends MySensorMaster {
    *
    * Disconnect the socket
    */
-  function disconnect(){    
-    socket_close($this->sock);
-  	$this->AddLog(cLogDebug, "Disconnected");
-  }   
-  
-  /**
-   * Read
-   *
-   * Read the socket
-   */
-  function read(){      
-    $data = "";
-    while (true){			
-      $c = @socket_read($this->sock, 1);			
-      
-      if ($c === false || $c == "") return "";
-      if ($c == "\n") return $data;
-      $data .= $c;
-    }     
+  function disconnect(){
+    if ($this->sock !== null) {
+      socket_close($this->sock);
+      $this->sock = null;
+    }
+    $this->buffer = '';
+    $this->discard = false;
   }
-  
+
+  function read(){
+    if ($this->sock === null) return '';
+    // A receive timeout can fall anywhere within a line.
+    for ($i = 0; $i < 4096; $i++) {
+      $c = @socket_read($this->sock, 1);
+      if ($c === false) {
+        $error = socket_last_error($this->sock);
+        if (in_array($error, [SOCKET_EWOULDBLOCK, SOCKET_ETIMEDOUT, SOCKET_EINTR], true)) {
+          return '';
+        }
+      }
+      if ($c === false || $c === '') {
+        $this->disconnect();
+        return '';
+      }
+      if ($c === "\n") {
+        $line = rtrim($this->buffer, "\r");
+        $this->buffer = '';
+        $this->discard = false;
+        return $line;
+      }
+      if ($this->discard) continue;
+      if (strlen($this->buffer) >= 4096) {
+        $this->buffer = '';
+        $this->discard = true;
+        continue;
+      }
+      $this->buffer .= $c;
+    }
+    return '';
+  }
+
   /**
    * Send
    *
@@ -87,7 +127,16 @@ class MySensorMasterTCP extends MySensorMaster {
    */
   function send($nid, $sid, $mtype, $ack, $subtype, $msg, $log = true){
     $data = "$nid;$sid;$mtype;$ack;$subtype;$msg\n";
-    $ret = socket_write($this->sock, $data);
+    if ($this->sock === null) return false;
+    $ret = 0;
+    while ($ret < strlen($data)) {
+      $written = @socket_write($this->sock, substr($data, $ret));
+      if (!$written) {
+        $this->disconnect();
+        return false;
+      }
+      $ret += $written;
+    }
     if ($log)
 	  $this->AddLog(cLogDebug, "Send: $data");
     return $ret;

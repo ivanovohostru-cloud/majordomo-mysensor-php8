@@ -41,7 +41,7 @@ if ($total) {
 			$arr = explode(":", $rec[$i]['URL']);
 	
 			$host = $arr[0];
-			$port =	$arr[1];		
+			$port = $arr[1] ?? 5003;
 			if ($port == ""){
 				$port = 5003;
 			} 	
@@ -49,7 +49,7 @@ if ($total) {
 			$gate = new MySensorMasterTCP($rec[$i]['ID'], $host, $port);		
 		}
 		
-		if (!$gate->connect()){
+		if (!$gate->connect() && !($gate instanceof MySensorMasterTCP)){
 			continue;
 		}
 
@@ -63,15 +63,6 @@ if ($total) {
 			"stream" => "doStream",
 			"sendproc" => "doSend",
 		));
-
-		//=== Req values ===
-		$recReq = SQLSelect("SELECT * FROM msnodeval WHERE GID=".$rec[$i]['ID']." AND req=1;");
-		$totalReq=count($recReq);
-		if ($totalReq) {
-			for($i=0;$i<$totalReq;$i++) {
-				// TODO: $ms->cmd($recReq[$i]['NID'].";".$recReq[$i]['SID'].";2;".$recReq[$i]['ACK'].";".$recReq[$i]['SUBTYPE'].";");
-			}
-		}
 	}	
 }   
 
@@ -91,7 +82,7 @@ while (true){
 		$ret = $gate->proc();
 		if ($ret === false)	{
 			echo "Error process\n";			
-			sleep(5);	// Sleep 5 seconds
+			if (!($gate instanceof MySensorMasterTCP)) sleep(5);
 			continue;
 		}
 			

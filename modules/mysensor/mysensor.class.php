@@ -14,6 +14,9 @@ include_once("crcs.php");
 const cOfflineTime = 2*60*60;
  
 class mysensor extends module {
+	public $title;
+	public $module_category;
+	public $id;
 	public $tryTimeout = 2; // 2 second
 	public $RxExpireTimeout = 21600; // 6*60*60 = 6 hours
 	public $MY_CORE_MIN_VERSION = 2;
@@ -212,14 +215,14 @@ class mysensor extends module {
 			echo implode( "<br/>", $res_lines );
 			exit ();
 		}
-		if (isset( $this->data_source ) && ! $_GET['data_source'] && ! $_POST['data_source']) {
+		if (isset( $this->data_source ) && empty($_GET['data_source']) && empty($_POST['data_source'])) {
 			$out['SET_DATASOURCE'] = 1;
 		}
 		
 		$this->getConfig ();
-		$out['MS_MEASURE'] = $this->config['MS_MEASURE'];
-		$out['MS_AUTOID'] = $this->config['MS_AUTOID'];
-		$out['MS_NEXTID'] = $this->config['MS_NEXTID'];		
+		$out['MS_MEASURE'] = $this->config['MS_MEASURE'] ?? '';
+		$out['MS_AUTOID'] = $this->config['MS_AUTOID'] ?? '';
+		$out['MS_NEXTID'] = $this->config['MS_NEXTID'] ?? '';
 		
 		$out['CYCLERUN'] = ((time() - gg('cycle_mysensorRun')) < 300 ) ? 1 : 0;
 		
@@ -540,7 +543,7 @@ class mysensor extends module {
 		$gate->AddLog(cLogMessage, ">> 0:Presentation; Gate:$GId; Node:$NId; Sensor:$SId; Ack:$Ack; Sub:$SubType:".SubTypeDecode(C_PRESENTATION, $SubType)."; Msg:$info");
 		
 		$node = SQLSelectOne( "SELECT * FROM msnodes WHERE GID LIKE '".DBSafe($GId)."' AND NID LIKE '".DBSafe($NId)."';" );
-		if (!$node['ID'])
+		if (empty($node['ID']))
 			if (! $this->RegistNewNode( $gate, $node, $NId ))
 				return;
 			
@@ -562,7 +565,7 @@ class mysensor extends module {
 				return;
 			}
 			
-			if ($node['LASTREBOOT'] == 0)
+			if ($node && empty($node['LASTREBOOT']))
 				$node['LASTREBOOT'] = date( 'Y-m-d H:i:s' );
 			
 			SQLUpdate( 'msnodes', $node );
@@ -570,7 +573,7 @@ class mysensor extends module {
 		} else {
 			// Sensor
 			$sens = SQLSelectOne( "SELECT * FROM msnodesens WHERE GID=$GId AND NID LIKE '".DBSafe($NId)."' AND SID LIKE '".DBSafe($SId)."' AND SUBTYPE LIKE '".DBSafe( $SubType )."';" );
-			if (! $sens['ID']) {
+			if (empty($sens['ID'])) {
 				$sens['GID'] = $GId;
 				$sens['NID'] = $NId;
 				$sens['SID'] = $SId;
@@ -605,13 +608,13 @@ class mysensor extends module {
 		$gate->AddLog(cLogMessage, ">> 1:Set; Gate:$GId; Node:$NId; Sensor:$SId; Ack:$Ack; Sub:$SubType:".SubTypeDecode(C_SET, $SubType)."; Msg:$val");
 		
 		$node = SQLSelectOne( "SELECT * FROM msnodes WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."';" );
-		if (! $node['ID'])
+		if (empty($node['ID']))
 			if (! $this->RegistNewNode( $gate, $node, $NId ))
 				return;
 		
 		// Sensor
 		$sens = SQLSelectOne( "SELECT * FROM msnodeval WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."' AND SID LIKE '".DBSafe( $SId )."' AND SUBTYPE LIKE '".DBSafe( $SubType )."';" );
-		if (! $sens['ID']) {
+		if (empty($sens['ID'])) {
 			$sens['GID'] = $GId;
 			$sens['NID'] = $NId;
 			$sens['SID'] = $SId;
@@ -621,7 +624,7 @@ class mysensor extends module {
 		
 		// Delete ACK
 		if ($arr[3] == 1) {
-			SQLExec( "DELETE FROM mssendstack WHERE GID='".$GId."' AND NID='".$NId."' AND SID='".$SId."' AND MType='".$arr[2]."' AND SUBTYPE='".$SubType."' AND MESSAGE='".$val."' AND SENDRX=0" );
+			SQLExec( "DELETE FROM mssendstack WHERE GID='".$GId."' AND NID='".$NId."' AND SID='".$SId."' AND MType='".$arr[2]."' AND SUBTYPE='".$SubType."' AND MESSAGE='".DBSafe($val)."' AND SENDRX=0" );
 		}
 				
 		// Set
@@ -631,7 +634,7 @@ class mysensor extends module {
 		
 		SQLUpdate( 'msnodeval', $sens );
 				
-		if ($sens['LINKED_OBJECT'] && $sens['LINKED_PROPERTY']) {
+		if (!empty($sens['LINKED_OBJECT']) && !empty($sens['LINKED_PROPERTY'])) {
 			setGlobal( $sens['LINKED_OBJECT'] . '.' . $sens['LINKED_PROPERTY'], $val, array($this->name => '0') );
 		}
 		
@@ -647,7 +650,7 @@ class mysensor extends module {
 	 */
 	function setProperty($prop_id, $value, $set_linked = 0) {
 		$rec = SQLSelectOne( "SELECT * FROM msnodeval WHERE msnodeval.id=$prop_id" );
-		if (! $rec['ID'])
+		if (empty($rec['ID']))
 			return 0;
 		
 		$rec['UPDATED'] = date( 'Y-m-d H:i:s' );
@@ -683,13 +686,13 @@ class mysensor extends module {
 		$data['SUBTYPE'] = $arr[4];
 		$data['MESSAGE'] = $arr[5];
 		
-		if (($rec['devtype'] == 1) && (!$immediately)) {
+		if ((($rec['devtype'] ?? 0) == 1) && (!$immediately)) {
 			$data['EXPIRE'] = time () + $this->RxExpireTimeout;
 			$data['SENDRX'] = 1;
 
 			$rec = SQLSelectOne( "SELECT id FROM mssendstack WHERE gid=".$GId." AND nid=".$arr[0]." AND sid=".$arr[1]." AND MType=".$arr[2]." AND SUBTYPE=".$arr[4] );
 
-			if (! $rec['id']) {
+			if (empty($rec['id'])) {
 				SQLInsert( 'mssendstack', $data );
 			} else {		
 				$data['ID']	= $rec['id'];
@@ -716,7 +719,8 @@ class mysensor extends module {
 		$GId = $gate->GId;
 		$NId = $arr[0];
 		$SId = $arr[1];
-		$mType = 1; // $arr[2];
+		$mType = 1;
+		$val = $arr[5] ?? '';
 		$Ack = $arr[3];
 		$SubType = $arr[4];
 		if ($NId == "")	return;
@@ -725,13 +729,13 @@ class mysensor extends module {
 		$gate->AddLog(cLogMessage, ">> 2:Req; Gate:$GId; Node:$NId; Sensor:$SId; Ack:$Ack; Sub:$SubType:".SubTypeDecode(C_REQ, $SubType)."; Msg:$val");
 		
 		$node = SQLSelectOne( "SELECT * FROM msnodes WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."';" );
-		if (! $node['ID'])
+		if (empty($node['ID']))
 			if (! $this->RegistNewNode( $gate, $node, $NId ))
 				return;
 		
 		// Sensor
 		$sens = SQLSelectOne( "SELECT * FROM msnodeval WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."' AND SID LIKE '".DBSafe( $SId )."' AND SUBTYPE LIKE '".DBSafe( $SubType )."';" );
-		if (! $sens['ID']) {
+		if (empty($sens['ID'])) {
 			$sens['GID'] = $GId;
 			$sens['NID'] = $NId;
 			$sens['SID'] = $SId;
@@ -741,12 +745,12 @@ class mysensor extends module {
 		}
 		
 		// Req
-		$val = $sens['VAL'];
-		if ($sens['LINKED_OBJECT'] && $sens['LINKED_PROPERTY']) {
+		$val = $sens['VAL'] ?? '';
+		if (!empty($sens['LINKED_OBJECT']) && !empty($sens['LINKED_PROPERTY'])) {
 			$val = getGlobal( $sens['LINKED_OBJECT'] . '.' . $sens['LINKED_PROPERTY'] );
 		}
 		
-		$this->cmd( $GId, "$NId;$SId;$mType;" . $sens['ACK'] . ";$SubType;" . $val, true );
+		$this->cmd( $GId, "$NId;$SId;$mType;" . ($sens['ACK'] ?? 0) . ";$SubType;" . $val, true );
 		
 		$this->updateNState($GId, $NId, false);
 		return false;
@@ -777,12 +781,12 @@ class mysensor extends module {
 			$node = false;
 		} else {
 			$node = SQLSelectOne( "SELECT * FROM msnodes WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."';" );
-			if (! $node['ID'])
+			if (empty($node['ID']))
 				if (! $this->RegistNewNode( $gate, $node, $NId ))
 					return;
 		}
 		
-		if ($node['LASTREBOOT'] == 0)
+		if ($node && empty($node['LASTREBOOT']))
 			$node['LASTREBOOT'] = date( 'Y-m-d H:i:s' );
 		
 		switch ($SubType) {
@@ -792,7 +796,7 @@ class mysensor extends module {
 					$node['BATTERY'] = $val;
 					SQLUpdate( 'msnodes', $node );
 					
-					if ($node['BAT_OBJECT'] && $node['BAT_PROPERTY']) {
+					if (!empty($node['BAT_OBJECT']) && !empty($node['BAT_PROPERTY'])) {
 						setGlobal( $node['BAT_OBJECT'] . '.' . $node['BAT_PROPERTY'], $val, array($this->name => '0') );
 					}
 				}
@@ -813,9 +817,9 @@ class mysensor extends module {
 			
 			// Request data
 			case I_ID_REQUEST :
-				$AutoIdType = $this->config['MS_AUTOID'];
+				$AutoIdType = $this->config['MS_AUTOID'] ?? 1;
 				if ($AutoIdType == '') {
-					$AutoIdType == 1;
+					$AutoIdType = 1;
 				}
 				
 				switch ($AutoIdType) {
@@ -825,12 +829,12 @@ class mysensor extends module {
 						break;
 					// Auto
 					case 1:
-						$nextid = $this->config['MS_NEXTID'];
+						$nextid = $this->config['MS_NEXTID'] ?? 10;
 						
 						// Check ready has
-						while ( true ) {
+						while ($nextid < 255) {
 							$node = SQLSelectOne( "SELECT * FROM msnodes WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $nextid )."';" );
-							if ($node['ID']) {
+							if (!empty($node['ID'])) {
 								$nextid ++;
 								continue;
 							}
@@ -847,7 +851,7 @@ class mysensor extends module {
 						break;
 					// Manual
 					case 2:
-						$nextid = $this->config['MS_NEXTID'];
+						$nextid = $this->config['MS_NEXTID'] ?? 10;
 						$this->cmd( $GId, "255;255;3;0;" . I_ID_RESPONSE . ";" . $nextid, true );
 						
 						$gate->AddLog(cLogDebug, "Req new ID: $nextid");
@@ -873,7 +877,7 @@ class mysensor extends module {
 				}
 				
 				// Send ansver - metric
-				$this->cmd( $GId, $NId.";255;3;0;".I_CONFIG.";".$this->config['MS_MEASURE'], true );
+				$this->cmd( $GId, $NId.";255;3;0;".I_CONFIG.";".($this->config['MS_MEASURE'] ?? 'M'), true );
 				break;
 			
 			// LOG_MESSAGE
@@ -926,13 +930,13 @@ class mysensor extends module {
 			case I_PRE_SLEEP_NOTIFICATION:
 				if ($node) {
 					// Smart sleep
-					if ($node['DEVTYPE'] == 1)
+					if (($node['DEVTYPE'] ?? 0) == 1)
 						$this->doSend($gate, $NId);
 				
 					$node['HEARTBEAT'] = date( 'Y-m-d H:i:s' );
 					SQLUpdate( 'msnodes', $node );
 					
-					if ($node['HEARTBEAT_OBJECT'] && $node['HEARTBEAT_PROPERTY']) {
+					if (!empty($node['HEARTBEAT_OBJECT']) && !empty($node['HEARTBEAT_PROPERTY'])) {
 						setGlobal( $node['HEARTBEAT_OBJECT'] . '.' . $node['HEARTBEAT_PROPERTY'], $val, array($this->name => '0') );
 					}
 				}
@@ -947,8 +951,8 @@ class mysensor extends module {
 			// I_REGISTRATION_REQUEST
 			case I_REGISTRATION_REQUEST :
 				// Register request to GW
-				$val = $val >= $this->MY_CORE_MIN_VERSION;
-				$this->cmd( $Gid, $NId.";255;3;0;".I_REGISTRATION_RESPONSE.";".$val, true );
+				$val = (int)($val >= $this->MY_CORE_MIN_VERSION);
+				$this->cmd( $GId, $NId.";255;3;0;".I_REGISTRATION_RESPONSE.";".$val, true );
 				break;
 				
 			// I_DEBUG
@@ -985,7 +989,7 @@ class mysensor extends module {
 	
 		// Load bin									
 		$rec = SQLSelectOne( "SELECT * FROM msbins WHERE ID=( SELECT FIRMWARE FROM msnodes WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."');" );
-		if (!$rec['ID']){
+		if (empty($rec['ID'])){
 			return "Binary for: Gate:$GId; Node:$NId - not found";
 		}
 		
@@ -1035,10 +1039,10 @@ class mysensor extends module {
 		// Log				
 		$Ack = $arr[3];
 		$SId = $arr[1];
-		$gate->AddLog(cLogMessage, ">> 4:Stream; Gate:$GIg; Node:$NId; Sensor:$SId; Ack:$Ack; Sub:$SubType:".SubTypeDecode(C_STREAM, $SubType)."; Msg:$val");
+		$gate->AddLog(cLogMessage, ">> 4:Stream; Gate:$GId; Node:$NId; Sensor:$SId; Ack:$Ack; Sub:$SubType:".SubTypeDecode(C_STREAM, $SubType)."; Msg:$val");
 		
 		$node = SQLSelectOne( "SELECT * FROM msnodes WHERE GID LIKE '".DBSafe( $GId )."' AND NID LIKE '".DBSafe( $NId )."';" );
-		if (!$node['ID'])
+		if (empty($node['ID']))
 			if (! $this->RegistNewNode($gate, $node, $NId))
 				return;
 					
@@ -1069,7 +1073,7 @@ class mysensor extends module {
 				
 			// Request FW block
 			case 0x02:
-				$ndata = $this->node_bins[$GId][$NId];
+				$ndata = $this->node_bins[$GId][$NId] ?? null;
 				if (empty($ndata)){
 					$gate->AddLog(cLogError, "Cashed bin Gate:$GId Node:$NId - not found");
 					return;
@@ -1080,7 +1084,8 @@ class mysensor extends module {
 				$CVer = substr( $val, 4, 4 );
 				$CBlok = substr( $val, 8, 4 );
 				
-				$Data2 = unpack("S", hex2bin($CBlok));
+				if (!preg_match('/^[0-9a-f]{4}$/iD', $CBlok)) return;
+				$Data2 = unpack("v", hex2bin($CBlok));
 				$BlockP = $Data2[1]*16;
 				
 				// Test version
@@ -1132,23 +1137,19 @@ class mysensor extends module {
 		} else {
 			$rec=SQLSelectOne("SELECT * FROM mssendstack WHERE SENDRX=1 AND GID=$GId AND NID=$NId;");
 		}
-		if (!$rec['ID']) return;
+		if (empty($rec['ID'])) return;
 		
 		$expire = $rec['EXPIRE'] < time();
 		  
-		// Del not ACK packet
-		if (($rec['ACK'] == 0) || $expire){
-			SQLExec("DELETE FROM mssendstack WHERE ID='".$rec['ID']."'");
-		}
-		  
 		if ($expire){
-			$gate->AddLog(cLogMessage, "Expire $ID ".date("Y-m-d H:i:s", $rec['EXPIRE'])." <> ".date("Y-m-d H:i:s"));
+			SQLExec("DELETE FROM mssendstack WHERE ID='".$rec['ID']."'");
+			$gate->AddLog(cLogMessage, "Expire {$rec['ID']} ".date("Y-m-d H:i:s", $rec['EXPIRE'])." <> ".date("Y-m-d H:i:s"));
 
 			$sens=SQLSelectOne("SELECT * FROM msnodeval WHERE GID='".$rec['GID']."' AND NID='".$rec['NID']."' AND SID='".$rec['SID']."' AND SUBTYPE='".$rec['SUBTYPE']."';"); 
-			if ($sens['LINKED_OBJECT'] && $sens['LINKED_PROPERTY']) {
+			if (!empty($sens['LINKED_OBJECT']) && !empty($sens['LINKED_PROPERTY'])) {
 				$gate->AddLog(cLogMessage, "Expire send set rollback : ".$sens['LINKED_OBJECT'].'.'.$sens['LINKED_PROPERTY']."=".$sens['VAL']);
 				// Rollback value if not comin
-				setGlobal($sens['LINKED_OBJECT'].'.'.$sens['LINKED_PROPERTY'], $rec['VAL'], array($this->name => '0'));
+				setGlobal($sens['LINKED_OBJECT'].'.'.$sens['LINKED_PROPERTY'], $sens['VAL'], array($this->name => '0'));
 			}
 			
 			return;
@@ -1161,14 +1162,17 @@ class mysensor extends module {
 		$Ack = $rec['ACK'];
 		$SubType = $rec['SUBTYPE'];
 		$Data = $rec['MESSAGE'];
-		$gate->send($NId, $SId, $MType, $Ack, $SubType, $Data);
+		if ($gate->send($NId, $SId, $MType, $Ack, $SubType, $Data) === false) return;
+		if ($rec['ACK'] == 0) {
+			SQLExec("DELETE FROM mssendstack WHERE ID='".$rec['ID']."'");
+		}
 		
 		$gate->AddLog(cLogMessage, "<@ $MType:".$MSType[$MType]."; Gate:$GId; Node:$NId; Sensor:$SId; Ack:$Ack; Sub:$SubType:".SubTypeDecode($MType, $SubType)."; Msg:$Data");
 	}
 		
 	function RegistNewNode($gate, &$node, $NId) {		
 
-		$ms_autoid = $this->config['MS_AUTOID'];
+		$ms_autoid = $this->config['MS_AUTOID'] ?? 1;
 		if ($ms_autoid == "0")
 			return false;
 					
@@ -1195,10 +1199,10 @@ class mysensor extends module {
 		
 		// Move configuration to table		
 		$rec = SQLSelectOne("SELECT * FROM msgates");
-		if (!$rec['ID']) {
+		if (empty($rec['ID'])) {
 			$this->getConfig();			
 
-			$url = "";
+			$this->config += ['MS_CONTYPE'=>'0', 'MS_HOST'=>'', 'MS_PORT'=>'', 'MS_SERIAL'=>''];
 			if ($this->config['MS_CONTYPE'] == "" || $this->config['MS_CONTYPE'] == "0")
 				$url = $this->config['MS_HOST'].":".$this->config['MS_PORT'];
 			else 
@@ -1338,11 +1342,17 @@ EOD;
 }
 
 function msUtf8Encode($str) {
-	// utf8_encode() replacement (deprecated since PHP 8.2)
+	$str = (string)$str;
+	if (preg_match('//u', $str)) return $str;
+
+	// Legacy gateways may send ISO-8859-1. Avoid deprecated utf8_encode().
 	if (function_exists('mb_convert_encoding')) {
 		return mb_convert_encoding($str, 'UTF-8', 'ISO-8859-1');
 	}
-	return utf8_encode($str);
+	return preg_replace_callback('/[\x80-\xff]/', function ($match) {
+		$byte = ord($match[0]);
+		return chr(0xc0 | ($byte >> 6)) . chr(0x80 | ($byte & 63));
+	}, $str);
 }
 
 function nodeInfo($res) {

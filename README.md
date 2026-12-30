@@ -47,7 +47,7 @@ PHP 8.x compatibility:
 - PHP 4-style constructors (`mysensor()`, `PhpSerial()`, `IntelHex()`, `MySensorMasterCom()`, `MySensorMasterTCP()`) replaced with `__construct()`
 - Curly brace string offsets `$str{0}` → `$str[0]` (fatal in PHP 8)
 - `MySensorMaster::connect()` calls → `parent::connect()`
-- Deprecated `utf8_encode()` replaced with a `mb_convert_encoding()` wrapper (falls back to `utf8_encode` when mbstring is unavailable)
+- Valid UTF-8 is preserved. Legacy ISO-8859-1 input is converted even without mbstring.
 - `list()` + `explode()` rewritten explicitly
 - Fixed a bug in `crcA001()` (undefined variable)
 - Fixed class name case `MySensorMasterTcp` → `MySensorMasterTCP`
@@ -118,7 +118,7 @@ GPL 2.0 (same as the original project).
 - PHP 4-стиль конструкторы (`mysensor()`, `PhpSerial()`, `IntelHex()`, `MySensorMasterCom()`, `MySensorMasterTCP()`) заменены на `__construct()`
 - Кривые смещения строк `$str{0}` → `$str[0]` (fatal в PHP 8)
 - Вызовы вида `MySensorMaster::connect()` → `parent::connect()`
-- Устаревший `utf8_encode()` заменён на обёртку с `mb_convert_encoding()` (fallback на `utf8_encode` при отсутствии mbstring)
+- Строки UTF-8 сохраняются без изменений. Преобразование из ISO-8859-1 работает и без mbstring.
 - `list()` + `explode()` переписан явно
 - Исправлен баг в `crcA001()` (неопределённая переменная)
 - Исправлен регистр имени класса `MySensorMasterTcp` → `MySensorMasterTCP`
